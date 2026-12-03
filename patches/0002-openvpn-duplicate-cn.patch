@@ -1,0 +1,10 @@
+--- a/applications/luci-app-openvpn-server/root/etc/uci-defaults/openvpn
++++ b/applications/luci-app-openvpn-server/root/etc/uci-defaults/openvpn
+@@ -4,6 +4,7 @@
+ 	uci -q batch <<-'EOF' >/dev/null
+ 		set openvpn.myvpn=openvpn
+ 		set openvpn.myvpn.enabled='0'
++		set openvpn.myvpn.duplicate_cn='1'
+ 		set openvpn.myvpn.proto='tcp-server'
+ 		set openvpn.myvpn.port='1194'
+ 		set openvpn.myvpn.ddns='example.com'

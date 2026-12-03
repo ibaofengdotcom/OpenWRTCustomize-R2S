@@ -1,0 +1,23 @@
+{
+  "baseline": {
+    ".": "dc66310547ae96ff36a80c6df404f6bb7a1af6a4",
+    "feeds/luci": "09f020bce48b73dd28fecd163f6123038738e116",
+    "feeds/packages": "961302074eae86ecd03766b1dbaa6e1d43f42f82"
+  },
+  "patches": [
+    {
+      "root": ".",
+      "path": "package/base-files/files/bin/config_generate",
+      "patch": "0001-r2s-default-lan.patch",
+      "before": "93d4f6c97be1ce22105d6820923cc6750412b9c43233a7825ea064012a6af5fd",
+      "after": "c65930f3debfc8e919996fca02aeb0dc883f6f6ca055231463570aec59b27598"
+    },
+    {
+      "root": "feeds/luci",
+      "path": "applications/luci-app-openvpn-server/root/etc/uci-defaults/openvpn",
+      "patch": "0002-openvpn-duplicate-cn.patch",
+      "before": "5c9eef40c1b6319a063fb6cf00e382db7927c0fd965af1b35561e6dccb8b2e70",
+      "after": "fb34f25b33fdd9bffa911012a68fb28c07a4b82398bd2f0b3585840e2c331786"
+    }
+  ]
+}
