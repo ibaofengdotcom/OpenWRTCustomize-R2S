@@ -57,9 +57,10 @@ def prepare_patch(root, spec):
     if digest == spec["after"]:
         print(f"已应用：{rel}")
         return None
-    if digest != spec["before"]:
+    steps = spec["steps"]
+    start = next((i for i, step in enumerate(steps) if step["before"] == digest), None)
+    if start is None:
         raise ValueError(f"文件与已验证的上游版本不同: {rel}；确认差异后再更新补丁")
-    patch = HERE / "patches" / spec["patch"]
     mode = stat.S_IMODE(path.stat().st_mode)
     with tempfile.TemporaryDirectory(prefix="openwrt-patch-check-") as tmp:
         temp = Path(tmp) / spec["path"]
@@ -67,7 +68,11 @@ def prepare_patch(root, spec):
         temp.write_bytes(before)
         temp.chmod(mode)
         env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-        subprocess.run(["git", "apply", "--whitespace=nowarn", str(patch)], cwd=tmp, env=env, check=True)
+        for step in steps[start:]:
+            if sha(temp.read_bytes()) != step["before"]:
+                raise ValueError(f"补丁输入校验失败: {rel}")
+            patch = HERE / "patches" / step["patch"]
+            subprocess.run(["git", "apply", "--whitespace=nowarn", str(patch)], cwd=tmp, env=env, check=True)
         after = temp.read_bytes()
     if sha(after) != spec["after"]:
         raise ValueError(f"补丁输出校验失败: {rel}")

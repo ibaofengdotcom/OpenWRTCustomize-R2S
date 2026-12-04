@@ -7,15 +7,17 @@ trap 'rm -rf -- "$tmp"' EXIT
 fixture="$tmp/test home/openwrt"
 base=package/base-files/files/bin/config_generate
 vpn=applications/luci-app-openvpn-server/root/etc/uci-defaults/openvpn
+upnp=applications/luci-app-upnp/Makefile
 pkg=package/local/luci-app-nft-qos
 
 setup() {
   mkdir -p "$fixture/include" "$fixture/scripts" "$(dirname "$fixture/$base")" \
-    "$(dirname "$fixture/feeds/luci/$vpn")"
+    "$(dirname "$fixture/feeds/luci/$vpn")" "$(dirname "$fixture/feeds/luci/$upnp")"
   touch "$fixture/include/toplevel.mk" "$fixture/scripts/diffconfig.sh" "$fixture/feeds/luci/luci.mk"
   git -C "$src" show "HEAD:$base" > "$fixture/$base"
   chmod 755 "$fixture/$base"
   git -C "$src/feeds/luci" show "HEAD:$vpn" > "$fixture/feeds/luci/$vpn"
+  git -C "$src/feeds/luci" show "HEAD:$upnp" > "$fixture/feeds/luci/$upnp"
   printf '%s\n' 'CONFIG_SENTINEL=y' > "$fixture/.config"
 }
 run() { (cd / && OPENWRT_DIR="$fixture" "$repo/customize.sh" "$@"); }
@@ -27,6 +29,7 @@ setup
 (cd / && env -u OPENWRT_DIR HOME="$tmp/test home" "$repo/customize.sh") | grep -F '预检通过'
 assert_pristine
 git -C "$src/feeds/luci" show "HEAD:$vpn" | cmp - "$fixture/feeds/luci/$vpn"
+git -C "$src/feeds/luci" show "HEAD:$upnp" | cmp - "$fixture/feeds/luci/$upnp"
 echo 'PASS default path, dry run, and arbitrary cwd'
 
 run --apply | grep -F '应用完成'
@@ -35,14 +38,28 @@ test -x "$fixture/$base"
 grep -Fxq "$(
   printf "\t\tset openvpn.myvpn.duplicate_cn='1'"
 )" "$fixture/feeds/luci/$vpn"
+grep -Fq "push='route 10.9.52.0 255.255.255.0'" "$fixture/feeds/luci/$vpn"
+grep -Fq "push='dhcp-option DNS 10.9.52.1'" "$fixture/feeds/luci/$vpn"
+if [[ -n ${UCI_BIN:-} ]]; then
+  sh "$repo/tests/openvpn-defaults.sh" "$tmp/uci" "$fixture/feeds/luci/$vpn"
+fi
+grep -Fxq 'PKG_CONFIG_DEPENDS += CONFIG_PACKAGE_firewall4' "$fixture/feeds/luci/$upnp"
 diff -qr "$repo/packages/luci-app-nft-qos" "$fixture/$pkg"
 sh -n "$fixture/$base"
 sh -n "$fixture/feeds/luci/$vpn"
-stamp=$(stat -c '%Y:%i' "$fixture/$base" "$fixture/feeds/luci/$vpn" "$fixture/$pkg")
+stamp=$(stat -c '%Y:%i' "$fixture/$base" "$fixture/feeds/luci/$vpn" "$fixture/feeds/luci/$upnp" "$fixture/$pkg")
 run --apply | grep -F '无需修改'
-test "$stamp" = "$(stat -c '%Y:%i' "$fixture/$base" "$fixture/feeds/luci/$vpn" "$fixture/$pkg")"
+test "$stamp" = "$(stat -c '%Y:%i' "$fixture/$base" "$fixture/feeds/luci/$vpn" "$fixture/feeds/luci/$upnp" "$fixture/$pkg")"
 printf '%s\n' 'CONFIG_SENTINEL=y' | cmp - "$fixture/.config"
 echo 'PASS explicit path, apply, syntax, idempotence, and .config preservation'
+
+cp "$fixture/feeds/luci/$vpn" "$tmp/expected-vpn"
+fixture="$tmp/v1 source"
+setup
+(cd "$fixture/feeds/luci" && git apply "$repo/patches/0002-openvpn-duplicate-cn.patch")
+run --apply | grep -F '应用完成'
+cmp "$tmp/expected-vpn" "$fixture/feeds/luci/$vpn"
+echo 'PASS upgrading the previous patch produces the same defaults'
 
 fixture="$tmp/changed source"
 setup

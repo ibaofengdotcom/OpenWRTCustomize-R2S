@@ -8,16 +8,39 @@
     {
       "root": ".",
       "path": "package/base-files/files/bin/config_generate",
-      "patch": "0001-r2s-default-lan.patch",
-      "before": "93d4f6c97be1ce22105d6820923cc6750412b9c43233a7825ea064012a6af5fd",
-      "after": "c65930f3debfc8e919996fca02aeb0dc883f6f6ca055231463570aec59b27598"
+      "after": "c65930f3debfc8e919996fca02aeb0dc883f6f6ca055231463570aec59b27598",
+      "steps": [
+        {
+          "before": "93d4f6c97be1ce22105d6820923cc6750412b9c43233a7825ea064012a6af5fd",
+          "patch": "0001-r2s-default-lan.patch"
+        }
+      ]
     },
     {
       "root": "feeds/luci",
       "path": "applications/luci-app-openvpn-server/root/etc/uci-defaults/openvpn",
-      "patch": "0002-openvpn-duplicate-cn.patch",
-      "before": "5c9eef40c1b6319a063fb6cf00e382db7927c0fd965af1b35561e6dccb8b2e70",
-      "after": "fb34f25b33fdd9bffa911012a68fb28c07a4b82398bd2f0b3585840e2c331786"
+      "after": "3e4c321c866ca5dd985e4e9ed2a6963d31d068d76bcaa5680484714128f5d70b",
+      "steps": [
+        {
+          "before": "5c9eef40c1b6319a063fb6cf00e382db7927c0fd965af1b35561e6dccb8b2e70",
+          "patch": "0002-openvpn-duplicate-cn.patch"
+        },
+        {
+          "before": "fb34f25b33fdd9bffa911012a68fb28c07a4b82398bd2f0b3585840e2c331786",
+          "patch": "0003-openvpn-lan-and-upgrade.patch"
+        }
+      ]
+    },
+    {
+      "root": "feeds/luci",
+      "path": "applications/luci-app-upnp/Makefile",
+      "after": "47e4e088bf75e667f56c4f4a6c5e9b9f351b0f97b5f2f8103ecd07ce42034cbf",
+      "steps": [
+        {
+          "before": "4ac27feaab86bd336cc4c6ebe3797bfdd06492d2fae2bba26a50a2430d25c1ec",
+          "patch": "0004-upnp-rebuild-on-firewall-switch.patch"
+        }
+      ]
     }
   ]
 }
