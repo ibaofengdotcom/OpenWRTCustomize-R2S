@@ -1,0 +1,115 @@
+#!/bin/sh
+set -eu
+
+temp_file=/sys/class/thermal/thermal_zone0/temp
+chip_path=/sys/devices/platform/ff1b0020.pwm/pwm
+
+log() {
+	logger -t r2s-fan "$*" || printf '%s\n' "$*" >&2
+}
+
+fail() {
+	log "$*"
+	exit 1
+}
+
+[ "$#" -eq 6 ] || fail 'Expected start_c stop_c period_ns duty_percent polarity interval_s'
+start_c=$1
+stop_c=$2
+period_ns=$3
+duty_percent=$4
+polarity=$5
+interval_s=$6
+
+for number in "$start_c" "$stop_c" "$period_ns" "$duty_percent" "$interval_s"; do
+	case "$number" in
+		''|*[!0-9]*|0[0-9]*) fail 'Fan settings must be decimal integers' ;;
+	esac
+	[ "${#number}" -le 9 ] || fail 'Fan setting is too large'
+done
+
+[ "$stop_c" -lt "$start_c" ] && [ "$start_c" -le 90 ] ||
+	fail 'Temperature thresholds must satisfy 0 <= stop_c < start_c <= 90'
+[ "$period_ns" -gt 0 ] && [ "$duty_percent" -ge 1 ] &&
+	[ "$duty_percent" -le 100 ] && [ "$interval_s" -ge 1 ] &&
+	[ "$interval_s" -le 60 ] || fail 'Invalid PWM period, duty or polling interval'
+case "$polarity" in
+	normal|inversed) ;;
+	*) fail 'PWM polarity must be normal or inversed' ;;
+esac
+
+start_mc=$((start_c * 1000))
+stop_mc=$((stop_c * 1000))
+run_duty=$((period_ns * duty_percent / 100))
+[ "$run_duty" -gt 0 ] || fail 'PWM duty rounds down to zero'
+
+chip=
+for candidate in "$chip_path"/pwmchip*; do
+	if [ -w "$candidate/export" ]; then
+		chip=$candidate
+		break
+	fi
+done
+[ -n "$chip" ] || fail 'Rockchip PWM2 controller is unavailable'
+pwm="$chip/pwm0"
+if [ ! -d "$pwm" ]; then
+	printf '0\n' > "$chip/export" || [ -d "$pwm" ] ||
+		fail 'Could not export PWM2 channel 0'
+fi
+
+# Clear the previous duty before changing the period or polarity.
+if [ "$(cat "$pwm/enable")" = 1 ]; then
+	printf '0\n' > "$pwm/enable"
+fi
+if [ "$(cat "$pwm/duty_cycle")" != 0 ]; then
+	printf '0\n' > "$pwm/duty_cycle"
+fi
+printf '%s\n' "$period_ns" > "$pwm/period"
+printf '%s\n' "$polarity" > "$pwm/polarity"
+printf '1\n' > "$pwm/enable"
+
+timer=
+shutdown() {
+	if [ -n "$timer" ]; then
+		kill "$timer" 2>/dev/null || true
+	fi
+	printf '0\n' > "$pwm/duty_cycle"
+	exit 0
+}
+trap shutdown INT TERM
+
+read_temp() {
+	IFS= read -r temp_mc < "$temp_file" || return 1
+	digits=${temp_mc#-}
+	case "$digits" in ''|*[!0-9]*) return 1 ;; esac
+	[ "${#digits}" -le 7 ]
+}
+
+state=
+while :; do
+	if ! read_temp 2>/dev/null; then
+		next=full
+	elif [ "$temp_mc" -gt "$start_mc" ]; then
+		next=on
+	elif [ "$temp_mc" -lt "$stop_mc" ]; then
+		next=off
+	else
+		next=${state:-off}
+	fi
+
+	if [ "$state" != "$next" ]; then
+		case "$next" in
+			full) duty=$period_ns; message='Temperature unavailable, fan at full duty' ;;
+			on) duty=$run_duty; message="Fan on at ${temp_mc} m°C, duty ${duty_percent}%" ;;
+			off) duty=0; message="Fan off at ${temp_mc} m°C" ;;
+		esac
+		printf '%s\n' "$duty" > "$pwm/duty_cycle"
+		log "$message"
+		state=$next
+	fi
+
+	sleep "$interval_s" &
+	timer=$!
+	wait "$timer"
+	timer=
+done

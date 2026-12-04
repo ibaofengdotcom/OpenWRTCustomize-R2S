@@ -13,7 +13,7 @@ import sys
 import tempfile
 
 HERE = Path(__file__).resolve().parent
-PACKAGE = "luci-app-nft-qos"
+BUNDLED_PACKAGES = ("packages/luci-app-nft-qos", "services/r2s-fan")
 
 
 def sha(data):
@@ -91,6 +91,33 @@ def write_atomic(path, data, mode):
         Path(name).unlink(missing_ok=True)
 
 
+def prepare_package(root, bundled):
+    name = bundled.name
+    expected = snapshot(bundled)
+    for pattern in (f"package/feeds/*/{name}", f"feeds/*/applications/{name}"):
+        matches = sorted(root.glob(pattern))
+        if matches:
+            raise ValueError(f"feeds 已提供同名包: {matches[0].relative_to(root)}；请先选择使用哪个版本")
+    dest = checked_path(root, Path("package/local") / name)
+    if dest.exists():
+        if snapshot(dest) != expected:
+            raise ValueError(f"已有包内容不同，不覆盖: {dest.relative_to(root)}")
+        print(f"已安装：{dest.relative_to(root)}")
+        return None
+    print(f"待安装：{dest.relative_to(root)}")
+    return dest
+
+
+def install_package(bundled, dest):
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".openwrt-customize-", dir=dest.parent) as temp:
+        staged = Path(temp) / dest.name
+        shutil.copytree(bundled, staged)
+        if dest.exists() or dest.is_symlink():
+            raise ValueError(f"包目录在预检后出现: {dest}")
+        staged.rename(dest)
+
+
 def apply_all(root, do_apply):
     for required in ("include/toplevel.mk", "scripts/diffconfig.sh", "feeds/luci/luci.mk"):
         if not (root / required).is_file():
@@ -101,45 +128,36 @@ def apply_all(root, do_apply):
     manifest = json.loads((HERE / "manifest.json").read_text())
     edits = [edit for spec in manifest["patches"] if (edit := prepare_patch(root, spec))]
 
-    bundled = HERE / "packages" / PACKAGE
-    package_state = snapshot(bundled)
-    for pattern in (f"package/feeds/*/{PACKAGE}", f"feeds/*/applications/{PACKAGE}"):
-        matches = sorted(root.glob(pattern))
-        if matches:
-            raise ValueError(f"feeds 已提供同名包: {matches[0].relative_to(root)}；请先选择使用哪个版本")
-    dest = checked_path(root, Path("package/local") / PACKAGE)
-    if dest.exists():
-        if snapshot(dest) != package_state:
-            raise ValueError(f"已有包内容不同，不覆盖: {dest.relative_to(root)}")
-        print(f"已安装：{dest.relative_to(root)}")
-        install = False
-    else:
-        print(f"待安装：{dest.relative_to(root)}")
-        install = True
+    installs = []
+    for source in BUNDLED_PACKAGES:
+        bundled = HERE / source
+        dest = prepare_package(root, bundled)
+        if dest is not None:
+            installs.append((bundled, dest))
+
     if not do_apply:
         print("预检通过，未修改 OpenWrt 源码。需要写入时加 --apply。")
         return
     applied = []
+    installed = []
     try:
         for path, before, after, mode in edits:
             if path.read_bytes() != before:
                 raise ValueError(f"文件在预检后发生了变化: {path}")
             write_atomic(path, after, mode)
             applied.append((path, before, after, mode))
-        if install:
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            with tempfile.TemporaryDirectory(prefix=".openwrt-customize-", dir=dest.parent) as temp:
-                staged = Path(temp) / PACKAGE
-                shutil.copytree(bundled, staged)
-                if dest.exists() or dest.is_symlink():
-                    raise ValueError(f"包目录在预检后出现: {dest}")
-                staged.rename(dest)
+        for bundled, dest in installs:
+            install_package(bundled, dest)
+            installed.append((bundled, dest))
     except Exception:
         for path, before, after, mode in reversed(applied):
             if path.is_file() and path.read_bytes() == after:
                 write_atomic(path, before, mode)
+        for bundled, dest in reversed(installed):
+            if not dest.is_symlink() and dest.is_dir() and snapshot(dest) == snapshot(bundled):
+                shutil.rmtree(dest)
         raise
-    if edits or install:
+    if edits or installs:
         print("应用完成。未读取或写入 .config，未下载或编译。")
     else:
         print("定制已全部就绪，无需修改。")

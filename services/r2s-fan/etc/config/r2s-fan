@@ -1,0 +1,7 @@
+config controller 'fan'
+	option start_c '55'
+	option stop_c '45'
+	option period_ns '40000'
+	option duty_percent '100'
+	option polarity 'normal'
+	option interval_s '5'
